@@ -89,7 +89,7 @@ By this point you shouldn't notice anything fishy. We just created 2 basic Java 
 
 ## Running The Entire API in a Single VM
 
-The only thing left to have a working version of our API is the code to fire up a web server and listen for specific URLs. We'll write it using [Spark Framework](http://sparkjava.com/). Much like Boson, it makes setting up a REST API trivial, so even if you aren't familiar with it, you should still be able to read/understand the code pretty easily.
+The only thing left to have a working version of our API is the code to fire up a web server and listen for specific URLs. We'll write it using [Spark Framework](http://sparkjava.com/). It makes setting up a REST API trivial, so even if you aren't familiar with it, you should still be able to read/understand the code pretty easily.
 
 ```java
 public class PizzaRestaurantApi {
@@ -98,7 +98,7 @@ public class PizzaRestaurantApi {
         MenuService menuService = new PizzaRestaurantMenuService();
 
         Spark.post("/order", (req, res) -> {
-            Order order = ModelBinder(Order.class, req);
+            Order order = RequestModelBinder.bind(Order.class, req);
             return Futures.await(orderService.place(order));
         });
 
