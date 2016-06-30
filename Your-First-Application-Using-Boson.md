@@ -185,7 +185,7 @@ public class ServiceLauncher {
                 MenuService.class,
                 new PizzaRestaurantMenuService(),
                 new HttpTransportBindings<>(),
-                new ServiceBusConfig().uri("http://localhost:5001"));
+                new ServiceBusConfig().uri("http://localhost:5002"));
         }
 
         System.console().readLine();
