@@ -42,7 +42,7 @@ public interface OrderService {
     /** Adds an order to the system to be cooked and delivered. */
     CompletableFuture<String> place(Order orderDetails);
 
-    /** Cancels the order if it's status is still PENDING */
+    /** Cancels the order if its status is still PENDING */
     CompletableFuture<Void> cancel(String orderId);
 }
 
