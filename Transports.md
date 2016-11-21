@@ -1,0 +1,38 @@
+Boson lets you split up your application into smaller services and run them on separate servers. While at a high level, the concept of submitting a request and receiving a response is elementary, Boson transports do the heavy lifting to allow that to happen. At some point in the process, your request must be turned into a byte array and sent over the wire to the remote service willing to do the work. Once the remote service has finished the work we once again need to convert data to bytes and deliver it back to the correct service/thread/future that requested the work. That's what transports do. They marshall/unmarshall the data and make sure that it gets exactly where it needs to go with the least amount of effort.
+
+Boson comes with 3 transports out of the box, and each has their own strengths and weaknesses which may make you choose one over the other for your application. Transports are also meant to be completely swappable with little to no code updates on your part. Boson is set up to get you to completely separate your service/business logic from the nitty-gritty of service communication so it's not difficult to change from HTTP to RabbitMQ should you decide it better meets your needs.
+
+## Local Transport
+
+This is shipped as part of the ```boson-core``` package and is not really meant for production usage. Local transports make it so that you can run all of your services locally in a single VM. You'll still set up everything Boson-related just as you would with the other transports but all calls will just be forwarded onto service instances registered in that VM. There are two places where you probably want to use this:
+
+* Local development - while you should be able to represent a production-style with multiple processes on your development machine, sometimes it's easier to fire up everything in one VM and go to town. Swapping in the local transport lets you do just that. By utilizing a configuration option you can register ```LocalTransportBindings``` when your config's environment type id "development" and register ```HttpTransportBindings``` when environment type is "qa" or "production".
+* Unit testing - because all of the services are in the same VM, it's easy to refer to mock service instances to run unit tests and verify the results of their operations.
+
+## HTTP(S) Transport
+
+You'll need to include ```boson-http``` in addition to ```boson-core``` to utilize this transport. Under the hood your service implementations will run a tiny, embedded Jetty web server to listen for incoming service requests. When your client/consumer code invokes a method on the activated service, Boson will create an HTTP post to the configured endpoint which initiates the invocation of the remote work. You will never see or touch the actual HTTP/HTTPS communication outside of providing a URL at startup time, but under the hood that's what Boson is doing. While it's a simple paradigm to understand, there are some pros and cons to this approach:
+
+**Pros**
+* Not dependent on any other environmental servers/services since all communication bits are embedded in the transport.
+* Plays nicely with load balancers such as Nginx or AWS Elastic Load Balancer if you're hosted on Amazon. It's just HTTP so any load balancer you can find can allow you to scale your instances how you see fit.
+* Since it's just HTTP, services do not need to be on the same network. You can host services absolutely anywhere and it will work exactly the same. So if all of your order services are in your hosting environment in Oregon and the team that controls the authorization service is in Virginia, you can easily use Boson to consume services cross-domain.
+
+**Cons**
+* Encrypting the transport data w/ HTTPS requires you to set up and distribute a 'keystore' to your service-implementing servers. This adds an additional hoop, albeit a very minor one, for your devops process to jump through.
+* If you have a user-facing web server that makes a lot of remote service calls you could end up with a lot of open TCP connections which could strain resources on an ill-configured machine. The RabbitMQ transport opens one connection per service whereas the HTTP transport opens one connection per request.
+
+## RabbitMQ Transport
+
+You'll need to include ```boson-rabbitmq``` in addition to ```boson-core``` to utilize this transport. As you'd expect, services communicate using a series of message queues brokered by [RabbitMQ](https://www.rabbitmq.com/). Services adhere to the [Polling Consumer](http://www.enterpriseintegrationpatterns.com/patterns/messaging/PollingConsumer.html) enterprise pattern. In a typical HTTP-style load balancer, the load balancer is responsible for deciding what servers are available and how to divvy out the incoming requests. In the RabbitMQ transport, all incoming service requests for a particular service go into a single global queue. Implementing services poll that queue for work and the broker delivers the queued request. When the service completes the work, the response is placed into a separate queue that the caller polls to receive the data/notification that the work is complete.
+
+While it sounds like a lot of work, RabbitMQ is incredibly efficient at handling this in a millisecond or two, so the overhead is rather negligible. While the end result is the same as HTTP, the overall "mindeset" of this architecture is very different. In the HTTP world the load balancer is the "brains" of scalability. In this setup servers instantly opt themselves in/out of the mix as it sees fit - for instance if a service is already handling 30 requests it can simply stop polling the queue until one of the current requests finish.
+
+**Pros**
+* One connection per service. Each service has one connection to the shared requests queue for that service, so no matter how many requests come in/out, we can avoid the overhead of creating a new TCP connection to handle it.
+* When you start up a new implementing service it instantly starts taking requests. In the load balanced HTTP scheme the load balancer typically does some health checks to determine if a server is available or not so there's typically some lag-time from when a server is ready to take requests and when the load balancer will actually include it in the round-robin (or whatever scheme it uses). Queue-based services start polling the queue as soon as the process starts and will instantly be in the broker's list of subscribers.
+* Instant failover when a service dies/stops. Because of the polling nature if you shut down a service instance it instantly is removed from the RabbitMQ broker's list of available listeners. In the HTTP version you'll need to fail X number of health checks before being removed from the server pool. During this time you could have a few requests either fail or at least take unreasonably long while the load balancer attempts to feed requests to the now-missing service before giving up and giving it to another instance.
+
+**Cons**
+* Requires you to be able to set up RabbitMQ. It's not terribly hard, but it involves installing Erlang and then the RabbitMQ server. This is easily scripted and their website's documentation is great, so it's not hard, but it's just something extra that needs to happen.
+* Probably limited to services on the same network. I'm not an elite RabbitMQ maven and there are probably ways to access brokers/queues in completely remote locations, but doing so securely is beyond the scope of what Boson was built for. This likely isn't a limitation that hinders 98% of projects, but it is something to be aware of.
